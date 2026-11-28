@@ -124,7 +124,7 @@ PHOTO={
  'Lindis Pass':['Lindis Pass'],
  'That Wanaka Tree':['That Wanaka Tree','Lake Wānaka'],
  'Wanaka 湖畔':['Wānaka','Lake Wānaka'],
- 'Blue Pools':['Blue Pools (New Zealand)','Makarora River','Haast Pass'],
+ 'Blue Pools':['commons:Blue Pools Makarora','commons:Blue Pools Track Haast','Makarora River'],
  'Fantail／Thunder Creek 瀑布':['Thunder Creek Falls','Fantail Falls','Haast River'],
  'Knights Point 觀景點':['Knights Point','Haast, New Zealand'],
  'Franz Josef 冰河直升機健行':['Franz Josef Glacier'],
@@ -133,39 +133,44 @@ PHOTO={
  'Crown Range Road':['Crown Range Road','Crown Range','Cardrona, New Zealand'],
  'Te Anau 螢火蟲洞':['Te Anau Caves','Te Anau'],
  'Mirror Lakes':['Mirror Lakes (New Zealand)','Eglinton River','Milford Road'],
- 'Homer Tunnel':['Homer Tunnel'],
+ 'Homer Tunnel':['commons:Homer Tunnel entrance','commons:Homer Tunnel Milford','Homer Tunnel'],
  'Milford Sound 遊船':['Milford Sound','Mitre Peak'],
- 'Skyline 纜車':['Skyline Queenstown','Bob\'s Peak','Queenstown, New Zealand'],
+ 'Skyline 纜車':['commons:Skyline Gondola Queenstown','commons:Queenstown gondola','Bob\'s Peak'],
  'Arrowtown':['Arrowtown'],
  'Lake Wakatipu 湖畔':['Lake Wakatipu'],
 }
 UA={'User-Agent':'NZItineraryPDF/1.0 (https://github.com/gitGideonhub/gitGideonhub)'}
 os.makedirs('photos',exist_ok=True)
-def api(params):
-    u='https://en.wikipedia.org/w/api.php?'+urllib.parse.urlencode(dict(params,format='json',formatversion=2))
+def api(params,host='en.wikipedia.org'):
+    u='https://%s/w/api.php?'%host+urllib.parse.urlencode(dict(params,format='json',formatversion=2))
     return json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=30))
 def clean(h): return html.unescape(re.sub(r'<[^>]+>','',h or '')).strip()
 used=set();credits=[]
+def candidates(t):
+    if t.startswith('commons:'):
+        r=api({'action':'query','list':'search','srnamespace':6,'srsearch':t[8:]+' filetype:bitmap','srlimit':8},'commons.wikimedia.org')
+        return [(x['title'][5:],'commons.wikimedia.org') for x in r['query']['search']]
+    p=api({'action':'query','titles':t,'redirects':1,'prop':'pageimages','piprop':'name'})['query']['pages'][0]
+    return [(p['pageimage'],'en.wikipedia.org')] if p.get('pageimage') else []
 def photo(name):
     if os.environ.get('NO_PHOTOS'): return None
     for t in PHOTO.get(name,[]):
         try:
-            p=api({'action':'query','titles':t,'redirects':1,'prop':'pageimages','piprop':'name'})['query']['pages'][0]
-            f=p.get('pageimage')
-            if not f or f in used or f.lower().endswith(('.svg','.gif','.png')): continue
-            q=api({'action':'query','titles':'File:'+f,'prop':'imageinfo','iiprop':'url|extmetadata','iiurlwidth':900})['query']['pages'][0]
-            if q.get('imagerepository')!='shared': continue
-            ii=q['imageinfo'][0];m=ii.get('extmetadata',{})
-            if m.get('NonFree',{}).get('value') in ('true',True): continue
-            lic=clean(m.get('LicenseShortName',{}).get('value'))
-            if not re.search(r'CC|Public domain|PD',lic,re.I): continue
-            fn='photos/%s.jpg'%hashlib.md5(f.encode()).hexdigest()[:10]
-            with urllib.request.urlopen(urllib.request.Request(ii['thumburl'],headers=UA),timeout=60) as r, open(fn,'wb') as o: o.write(r.read())
-            used.add(f)
-            artist=clean(m.get('Artist',{}).get('value')) or '佚名'
-            credits.append((name,artist,lic,ii['descriptionurl']))
-            print('photo',name,'<-',f,lic,flush=True)
-            return '<img class="ph" src="%s"><div class="cr">© %s｜%s</div>'%(fn,html.escape(artist[:60]),html.escape(lic))
+            for f,host in candidates(t):
+                if f in used or not f.lower().endswith(('.jpg','.jpeg')): continue
+                q=api({'action':'query','titles':'File:'+f,'prop':'imageinfo','iiprop':'url|extmetadata','iiurlwidth':900},host)['query']['pages'][0]
+                if q.get('imagerepository') not in ('shared','local') or (host!='commons.wikimedia.org' and q.get('imagerepository')!='shared'): continue
+                ii=q['imageinfo'][0];m=ii.get('extmetadata',{})
+                if str(m.get('NonFree',{}).get('value','')).lower()=='true': continue
+                lic=clean(m.get('LicenseShortName',{}).get('value'))
+                if not re.search(r'CC|Public domain|PD',lic,re.I): continue
+                fn='photos/%s.jpg'%hashlib.md5(f.encode()).hexdigest()[:10]
+                with urllib.request.urlopen(urllib.request.Request(ii['thumburl'],headers=UA),timeout=60) as r, open(fn,'wb') as o: o.write(r.read())
+                used.add(f)
+                artist=clean(m.get('Artist',{}).get('value')) or '佚名'
+                credits.append((name,artist,lic,ii['descriptionurl']))
+                print('photo',name,'<-',f,lic,flush=True)
+                return '<img class="ph" src="%s"><div class="cr">© %s｜%s</div>'%(fn,html.escape(artist[:60]),html.escape(lic))
         except Exception as e:
             print('skip',name,t,e,flush=True)
     print('fallback illustration',name,flush=True)
@@ -177,7 +182,7 @@ for d,title,items in days:
         cards.append('<div class="card">%s<div class="cb"><div class="cn">%s</div><div class="cd">%s</div><div class="ct">建議停留：%s</div></div></div>'%(photo(n) or s,n,desc,t))
     cards.append('</div>')
 note='照片來自 Wikimedia Commons，作者與授權列於最後的「照片來源」。' if credits else '插圖為示意，非實景照片。'
-section='<h2 class="pb">七、景點介紹</h2>'+'\n'.join(cards)+'<div class="small" style="margin-top:8px">%s步道、溫泉和活動的開放時間與價格，請以官方資訊為準。</div>'%note
+section='<h2 class="pb">七、景點介紹</h2><div class="small">%s步道、溫泉和活動的開放時間與價格，請以官方資訊為準。</div>'%note+'\n'.join(cards)
 if credits:
     section+='<h2 class="pb">照片來源</h2><table class="crt"><tr><th>景點</th><th>作者</th><th>授權</th><th>原始檔案</th></tr>'+''.join('<tr><td>%s</td><td>%s</td><td>%s</td><td><a href="%s">%s</a></td></tr>'%(n,html.escape(a),html.escape(l),u,html.escape(urllib.parse.unquote(u.rsplit('/',1)[-1]))) for n,a,l,u in credits)+'</table><div class="small">照片未經修改，僅縮放與裁切顯示。各授權條款請見原始檔案頁面。</div>'
 css='''h3{font-size:12pt;color:#1d4e6b;border-bottom:2px solid #1d4e6b;margin:14px 0 6px;padding-bottom:2px;page-break-after:avoid;break-after:avoid}
