@@ -195,6 +195,59 @@ css='''h3{font-size:12pt;color:#1d4e6b;border-bottom:2px solid #1d4e6b;margin:14
 .pb{break-before:page}.gbtn{display:inline-block;background:#1a73e8;color:#fff!important;text-decoration:none;padding:3px 10px;border-radius:12px;font-size:9.5pt;white-space:nowrap}.map{border:1px solid #b8c9d4;border-radius:6px;overflow:hidden;margin:6px 0}
 </style>'''
 head=head.replace('</style>',css)
+
+def osm_map():
+    if os.environ.get('NO_PHOTOS'): return None
+    try:
+        from PIL import Image,ImageDraw,ImageFont
+        import io
+        R=[('route',[L['Christchurch'],L['Geraldine'],(170.83,-44.10),L['Lake Tekapo'],L['Mt Cook']]),
+           ('route',[L['Lake Tekapo'],L['Twizel'],L['Omarama'],L['Wanaka']]),
+           ('route',[L['Wanaka'],L['Haast'],L['Franz Josef']]),
+           ('route',[L['Wanaka'],(169.03,-44.84),L['Te Anau']]),
+           ('route',[L['Te Anau'],L['Queenstown']]),
+           ('trip',[L['Christchurch'],L['Akaroa']]),
+           ('trip',[L['Te Anau'],L['Milford Sound']])]
+        lines=[]
+        for kind,pts in R:
+            u='https://router.project-osrm.org/route/v1/driving/'+';'.join('%.5f,%.5f'%p for p in pts)+'?overview=full&geometries=geojson'
+            d=json.load(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60))
+            lines.append((kind,d['routes'][0]['geometry']['coordinates']))
+            print('osrm',kind,len(lines[-1][1]),'pts',flush=True)
+        allp=[p for _,c in lines for p in c]+list(L.values())
+        def px(lon,lat,z):
+            n=256*2**z; return (lon+180)/360*n,(1-math.log(math.tan(math.radians(lat))+1/math.cos(math.radians(lat)))/math.pi)/2*n
+        lo0,lo1=min(p[0] for p in allp)-.35,max(p[0] for p in allp)+.35
+        la1,la0=min(p[1] for p in allp)-.2,max(p[1] for p in allp)+.25
+        z=max(z for z in range(5,11) if px(lo1,la0,z)[0]-px(lo0,la0,z)[0]<=1500)
+        x0,y0=px(lo0,la0,z);x1,y1=px(lo1,la1,z)
+        img=Image.new('RGB',(int(x1-x0),int(y1-y0)),'#ddd')
+        for tx in range(int(x0//256),int(x1//256)+1):
+            for ty in range(int(y0//256),int(y1//256)+1):
+                u='https://tile.openstreetmap.org/%d/%d/%d.png'%(z,tx,ty)
+                t=Image.open(io.BytesIO(urllib.request.urlopen(urllib.request.Request(u,headers=UA),timeout=60).read())).convert('RGB')
+                img.paste(t,(int(tx*256-x0),int(ty*256-y0)))
+        print('osm tiles zoom',z,img.size,flush=True)
+        dr=ImageDraw.Draw(img)
+        P2=lambda lon,lat:(px(lon,lat,z)[0]-x0,px(lon,lat,z)[1]-y0)
+        for kind,c in lines:
+            q=[P2(*p) for p in c]
+            if kind=='route':
+                dr.line(q,fill='white',width=9,joint='curve');dr.line(q,fill='#d9480f',width=5,joint='curve')
+            else:
+                for i in range(0,len(q)-1,1):
+                    if (i//6)%2==0: dr.line(q[i:i+2],fill='#d9480f',width=5)
+        try: F=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',22)
+        except Exception: F=ImageFont.load_default()
+        A={'start':'ls','end':'rs','middle':'ms'}
+        for n,(lo,la) in L.items():
+            x,y=P2(lo,la);dx,dy,a=off[n]
+            dr.ellipse((x-8,y-8,x+8,y+8),fill='white',outline='#1d4e6b',width=4)
+            dr.text((x+dx*1.4,y+dy*1.4),n,font=F,fill='#123',anchor=A[a],stroke_width=4,stroke_fill='white')
+        img.save('photos/route_map.jpg',quality=88)
+        return '<img src="photos/route_map.jpg" style="display:block;width:100%"><div class="small" style="padding:3px 8px">地圖：© OpenStreetMap contributors（ODbL）｜路線：OSRM｜<span style="color:#d9480f">━ 自駕路線　┅ 一日遊來回</span></div>'
+    except Exception as e:
+        print('osm map failed, using SVG',e,flush=True);return None
 def gmap(stops):
     q={'api':'1','origin':stops[0],'destination':stops[-1],'travelmode':'driving'}
     if len(stops)>2: q['waypoints']='|'.join(stops[1:-1])
@@ -218,6 +271,6 @@ FULL=['Christchurch','Aoraki/Mount Cook Village','Lake Tekapo','Wanaka','Franz J
 btn=lambda u,t:'<a class="gbtn" href="%s">%s</a>'%(html.escape(u),t)
 gsec='<h2>Google Maps 導航</h2><div class="small">點擊即在 Google Maps 開啟該日開車路線（手機會開啟 Google Maps App）。途經點可在 App 內調整；實際時間以當天導航為準。</div><table><tr><th>日期</th><th>路線</th><th>途經點</th><th>導航</th></tr>'+''.join('<tr><td class="d">%s</td><td>%s</td><td class="small">%s</td><td>%s</td></tr>'%(d,t,' → '.join(st),btn(gmap([NZ(x) for x in st]),'開啟路線')) for d,t,st in ROUTES)+'</table>'
 body=body.replace('<h2>四、租車與駕駛提醒</h2>',gsec+'<h2>四、租車與駕駛提醒</h2>',1)
-body=body.replace('<h2>一、每日行程</h2>','<h2>路線圖</h2><div class="map">'+mapsvg+'</div><div style="text-align:center;margin:6px 0">'+btn(gmap([NZ(x) for x in FULL]),'在 Google Maps 開啟全程自駕路線')+'</div><h2 class="pb">一、每日行程</h2>',1)
+body=body.replace('<h2>一、每日行程</h2>','<h2>路線圖</h2><div class="map">'+(osm_map() or mapsvg)+'</div><div style="text-align:center;margin:6px 0">'+btn(gmap([NZ(x) for x in FULL]),'在 Google Maps 開啟全程自駕路線')+'</div><h2 class="pb">一、每日行程</h2>',1)
 
 open('itinerary_v2.html','w',encoding='utf-8').write(head+'<body>'+body+section+'</body></html>')
