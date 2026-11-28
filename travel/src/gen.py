@@ -235,13 +235,15 @@ def osm_map():
             if kind=='route':
                 dr.line(q,fill='white',width=9,joint='curve');dr.line(q,fill='#d9480f',width=5,joint='curve')
             else:
-                for i in range(0,len(q)-1,1):
-                    if (i//6)%2==0: dr.line(q[i:i+2],fill='#d9480f',width=5)
+                acc=0
+                for a,b in zip(q,q[1:]):
+                    if (acc//10)%2==0: dr.line([a,b],fill='#d9480f',width=5)
+                    acc+=math.hypot(b[0]-a[0],b[1]-a[1])
         try: F=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',22)
         except Exception: F=ImageFont.load_default()
         A={'start':'ls','end':'rs','middle':'ms'}
         for n,(lo,la) in L.items():
-            x,y=P2(lo,la);dx,dy,a=off[n]
+            x,y=P2(lo,la);dx,dy,a={'Te Anau':(8,18,'start')}.get(n,off[n])
             dr.ellipse((x-8,y-8,x+8,y+8),fill='white',outline='#1d4e6b',width=4)
             dr.text((x+dx*1.4,y+dy*1.4),n,font=F,fill='#123',anchor=A[a],stroke_width=4,stroke_fill='white')
         img.save('photos/route_map.jpg',quality=88)
