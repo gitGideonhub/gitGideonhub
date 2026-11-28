@@ -192,8 +192,32 @@ css='''h3{font-size:12pt;color:#1d4e6b;border-bottom:2px solid #1d4e6b;margin:14
 .ph{display:block;width:100%;aspect-ratio:300/140;object-fit:cover}.cr{font-size:6.5pt;color:#888;padding:1px 7px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .crt{font-size:8pt}.crt td{word-break:break-all}a{color:#1d4e6b}
 .cb{padding:5px 7px}.cn{font-weight:bold;font-size:10.5pt;color:#123}.cd{font-size:9pt}.ct{font-size:8.5pt;color:#d9480f;margin-top:3px}
-.pb{break-before:page}.map{border:1px solid #b8c9d4;border-radius:6px;overflow:hidden;margin:6px 0}
+.pb{break-before:page}.gbtn{display:inline-block;background:#1a73e8;color:#fff!important;text-decoration:none;padding:3px 10px;border-radius:12px;font-size:9.5pt;white-space:nowrap}.map{border:1px solid #b8c9d4;border-radius:6px;overflow:hidden;margin:6px 0}
 </style>'''
 head=head.replace('</style>',css)
-body=body.replace('<h2>一、每日行程</h2>','<h2>路線圖</h2><div class="map">'+mapsvg+'</div><h2 class="pb">一、每日行程</h2>',1)
+def gmap(stops):
+    q={'api':'1','origin':stops[0],'destination':stops[-1],'travelmode':'driving'}
+    if len(stops)>2: q['waypoints']='|'.join(stops[1:-1])
+    return 'https://www.google.com/maps/dir/?'+urllib.parse.urlencode(q)
+NZ=lambda x:x+', New Zealand'
+ROUTES=[
+ ('3/7','Christchurch ↔ Akaroa',['Christchurch','Hilltop Tavern, Akaroa','Akaroa','Christchurch']),
+ ('3/8','Christchurch → Mt Cook Village',['Christchurch','Geraldine','Fairlie','Lake Tekapo','Aoraki/Mount Cook Village']),
+ ('3/9','Mt Cook → Lake Tekapo',['Aoraki/Mount Cook Village','Peters Lookout','Lake Tekapo']),
+ ('3/10','Tekapo → Mt John 山頂',['Lake Tekapo','Mount John Observatory']),
+ ('3/11','Lake Tekapo → Wanaka（Lindis Pass）',['Lake Tekapo','Twizel','Omarama','Lindis Pass','Wanaka']),
+ ('3/12','Wanaka → Franz Josef（Haast Pass）',['Wanaka','Blue Pools Track','Thunder Creek Falls','Knights Point Lookout','Franz Josef']),
+ ('3/13','Franz Josef ↔ Lake Matheson',['Franz Josef','Lake Matheson','Franz Josef']),
+ ('3/14','Franz Josef → Wanaka',['Franz Josef','Haast','Wanaka']),
+ ('3/15','Wanaka → Te Anau（Crown Range）',['Wanaka','Cardrona','Crown Range Summit','Te Anau']),
+ ('3/16','Te Anau ↔ Milford Sound',['Te Anau','Mirror Lakes','Homer Tunnel','Milford Sound','Te Anau']),
+ ('3/17','Te Anau → Queenstown',['Te Anau','Queenstown']),
+ ('3/18','Queenstown → 機場還車',['Queenstown','Queenstown Airport']),
+]
+FULL=['Christchurch','Aoraki/Mount Cook Village','Lake Tekapo','Wanaka','Franz Josef','Wanaka','Te Anau','Queenstown Airport']
+btn=lambda u,t:'<a class="gbtn" href="%s">%s</a>'%(html.escape(u),t)
+gsec='<h2>Google Maps 導航</h2><div class="small">點擊即在 Google Maps 開啟該日開車路線（手機會開啟 Google Maps App）。途經點可在 App 內調整；實際時間以當天導航為準。</div><table><tr><th>日期</th><th>路線</th><th>途經點</th><th>導航</th></tr>'+''.join('<tr><td class="d">%s</td><td>%s</td><td class="small">%s</td><td>%s</td></tr>'%(d,t,' → '.join(st),btn(gmap([NZ(x) for x in st]),'開啟路線')) for d,t,st in ROUTES)+'</table>'
+body=body.replace('<h2>四、租車與駕駛提醒</h2>',gsec+'<h2>四、租車與駕駛提醒</h2>',1)
+body=body.replace('<h2>一、每日行程</h2>','<h2>路線圖</h2><div class="map">'+mapsvg+'</div><div style="text-align:center;margin:6px 0">'+btn(gmap([NZ(x) for x in FULL]),'在 Google Maps 開啟全程自駕路線')+'</div><h2 class="pb">一、每日行程</h2>',1)
+
 open('itinerary_v2.html','w',encoding='utf-8').write(head+'<body>'+body+section+'</body></html>')
